@@ -1,0 +1,31 @@
+{
+  "productName": "VERTEXIA Launcher",
+  "version": "0.1.0",
+  "identifier": "com.vertexia.launcher",
+  "build": {
+    "frontendDist": "web"
+  },
+  "app": {
+    "windows": [{
+      "title": "VERTEXIA Launcher",
+      "width": 522,
+      "height": 252,
+      "center": true,
+      "transparent": true,
+      "decorations": false,
+      "resizable": false,
+      "shadow": false
+    }],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src ipc: http://ipc.localhost",
+      "capabilities": [{
+        "identifier": "launcher-window",
+        "windows": ["main"],
+        "permissions": ["core:window:allow-start-dragging"]
+      }]
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}

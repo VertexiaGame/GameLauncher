@@ -1,0 +1,78 @@
+@font-face {
+  font-family: "Ubuntu Mono";
+  src: url("UbuntuMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+}
+
+:root {
+  --panel: #272727;
+  color: #a8a8a8;
+  font: 16px/16px "Ubuntu Mono", monospace;
+  user-select: none;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  zoom: 1.2;
+}
+
+.tabs {
+  position: absolute;
+  fill: var(--panel);
+}
+
+main {
+  position: absolute;
+  top: 7px;
+  width: 435px;
+  height: 203px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+p {
+  position: absolute;
+  margin: 0;
+}
+
+.status {
+  top: 7px;
+  left: 7px;
+  filter: opacity(1);
+}
+
+.version {
+  top: 5px;
+  left: 340px;
+  opacity: .5;
+  font-size: 12px;
+  line-height: 12px;
+}
+
+.scenery {
+  position: absolute;
+  inset: 36px 0 0;
+  background: linear-gradient(180deg, #9e9e9e, rgb(158 158 158 / 0));
+  mask: url("City.png") 0 26px no-repeat, url("windturbine.png") 306px 0 no-repeat;
+}
+
+.logo {
+  position: absolute;
+  top: 69px;
+  left: 71px;
+  pointer-events: none;
+}
+
+.percentage {
+  top: 179px;
+  left: 205px;
+}
+
+.progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+}

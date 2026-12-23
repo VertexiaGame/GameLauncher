@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-tauri-drag-region="deep">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VERTEXIA Launcher</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="window.js"></script>
+</head>
+<body>
+  <svg class="tabs" viewBox="0 0 435 7" width="435" height="7" aria-hidden="true">
+    <defs>
+      <path id="tab" d="M0 7C2.2 7 3.9 5.3 4 3C4.1 1.3 5.5 0 7.7 0H49.3C51.5 0 52.9 1.3 53 3C53.1 5.3 54.8 7 57 7Z"/>
+    </defs>
+    <use href="#tab" x="22"/>
+    <use href="#tab" x="89"/>
+    <use href="#tab" transform="translate(156) scale(.982456 1)"/>
+    <use href="#tab" x="222"/>
+    <use href="#tab" x="289"/>
+    <use href="#tab" x="356"/>
+  </svg>
+  <main>
+    <p class="status" id="status">Getting Studio Preview (bbb88f1)...</p>
+    <p class="version">launcher v0.1.0</p>
+    <div class="scenery" aria-hidden="true"></div>
+    <img class="logo" src="VERTEXIAlogo.png" width="293" height="65" alt="VERTEXIA">
+    <p class="percentage" aria-hidden="true">67%</p>
+    <svg class="progress" width="319" height="3" role="progressbar" aria-labelledby="status" aria-valuenow="67">
+      <line x2="317" y1="1.5" y2="1.5" stroke="white" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+  </main>
+</body>
+</html>
