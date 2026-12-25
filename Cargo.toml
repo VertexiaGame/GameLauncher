@@ -1,13 +1,26 @@
 [package]
 name = "vertexia-launcher"
-version = "0.1.0"
+version = "0.1.2"
 edition = "2024"
 
 [build-dependencies]
 tauri-build = { version = "2", default-features = false, features = ["config-json"] }
 
 [dependencies]
+flate2 = "1"
+open = { version = "5", features = ["shellexecute-on-windows"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tar = "0.4"
 tauri = { version = "2", default-features = false, features = ["wry", "custom-protocol"] }
+tempfile = "3"
+ureq = { version = "3.6", default-features = false, features = ["json", "native-tls-no-default"] }
+zip = { version = "4.6", default-features = false, features = ["deflate-flate2"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+winreg = "0.56"
 
 [profile.release]
 opt-level = "z"

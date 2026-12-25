@@ -66,13 +66,33 @@ p {
   pointer-events: none;
 }
 
-.percentage {
-  top: 179px;
-  left: 205px;
+#download-percentage {
+  bottom: 8px;
+  width: 100%;
+  text-align: center;
 }
 
 .progress {
   position: absolute;
   left: 0;
   bottom: 0;
+}
+
+.progress[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .progress:not(.is-determinate) {
+    animation: progress 1.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes progress {
+  from {
+    transform: translateX(-319px);
+  }
+  to {
+    transform: translateX(435px);
+  }
 }
