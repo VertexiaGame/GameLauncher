@@ -48,15 +48,8 @@ fn register_for_user(user: &RegKey, executable: &Path) -> io::Result<bool> {
         user.create_subkey(r"Software\Microsoft\Windows\CurrentVersion\App Paths\launcher.exe")?;
     app.set_value("", &executable.as_os_str())?;
 
-    let mut command = OsString::from("\"");
-    command.push(executable);
-    command.push("\" \"%1\"");
     for scheme in SCHEMES {
-        let (key, _) = user.create_subkey(format!(r"Software\Classes\{scheme}"))?;
-        key.set_value("", &format!("URL:{scheme}"))?;
-        key.set_value("URL Protocol", &"")?;
-        let (key, _) = key.create_subkey(r"shell\open\command")?;
-        key.set_value("", &command)?;
+        register_scheme(user, scheme, executable)?;
     }
 
     let (environment, _) = user.create_subkey("Environment")?;
@@ -64,6 +57,31 @@ fn register_for_user(user: &RegKey, executable: &Path) -> io::Result<bool> {
         .parent()
         .expect("launcher installation directory");
     append_path(&environment, directory)
+}
+
+pub fn repair_studio_registration(executable: &Path) -> io::Result<()> {
+    register_scheme(
+        &RegKey::predef(HKEY_CURRENT_USER),
+        "vertexia-studio",
+        executable,
+    )
+}
+
+fn register_scheme(user: &RegKey, scheme: &str, executable: &Path) -> io::Result<()> {
+    let (key, _) = user.create_subkey(format!(r"Software\Classes\{scheme}"))?;
+    let (handler, _) = key.create_subkey(r"shell\open\command")?;
+    let mut command = OsString::from("\"");
+    command.push(executable);
+    command.push("\" \"%1\"");
+
+    if key.get_value::<String, _>("URL Protocol").as_deref().ok() != Some("")
+        || handler.get_value::<OsString, _>("").ok().as_ref() != Some(&command)
+    {
+        key.set_value("", &format!("URL:{scheme}"))?;
+        key.set_value("URL Protocol", &"")?;
+        handler.set_value("", &command)?;
+    }
+    Ok(())
 }
 
 fn append_path(environment: &RegKey, directory: &Path) -> io::Result<bool> {
@@ -130,6 +148,13 @@ mod tests {
         let executable = Path::new(r"C:\Test User\Vertexia\launcher.exe");
         let first = register_for_user(root, executable)?;
         let second = register_for_user(root, executable)?;
+        let studio_handler = root.open_subkey_with_flags(
+            r"Software\Classes\vertexia-studio\shell\open\command",
+            winreg::enums::KEY_SET_VALUE,
+        )?;
+        studio_handler.set_value("", &r#""C:\Studio\RaveEngineStudio.exe" "%1""#)?;
+        register_scheme(root, "vertexia-studio", executable)?;
+
         let path = environment.get_raw_value("Path")?;
         let actual = OsString::from_reg_value(&path)?;
         if !first

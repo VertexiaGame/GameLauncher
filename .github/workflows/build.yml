@@ -1,0 +1,152 @@
+name: Launcher Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: Linux
+            archive_ext: tar.gz
+          - os: windows-latest
+            platform: Windows
+            archive_ext: zip
+          - os: macos-15
+            platform: macOS-aarch64
+            archive_ext: zip
+          - os: macos-15-intel
+            platform: macOS-x86_64
+            archive_ext: zip
+
+    env:
+      BUILD_ARCHIVE: VERTEXIA-Launcher-${{ matrix.platform }}-release.${{ matrix.archive_ext }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ github.event_name == 'pull_request' && 'test' || 'release' }}-${{ matrix.platform }}
+
+      - name: Test launcher
+        if: github.event_name == 'pull_request'
+        run: cargo test --locked
+
+      - name: Build Windows and Linux launcher
+        if: github.event_name != 'pull_request' && runner.os != 'macOS'
+        run: cargo build --locked --release
+
+      - name: Set up Node.js for the Tauri CLI
+        if: github.event_name != 'pull_request' && runner.os == 'macOS'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Build and verify macOS app bundle
+        if: github.event_name != 'pull_request' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri build --ci --bundles app -- --locked
+          app="target/release/bundle/macos/VERTEXIA Launcher.app"
+          test -x "$app/Contents/MacOS/vertexia-launcher"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:1' "$app/Contents/Info.plist")" = vertexia-studio
+
+      - name: Package Linux launcher
+        if: github.event_name != 'pull_request' && runner.os == 'Linux'
+        run: tar -czf "$BUILD_ARCHIVE" LICENSE -C target/release vertexia-launcher
+
+      - name: Package Windows launcher
+        if: github.event_name != 'pull_request' && runner.os == 'Windows'
+        shell: pwsh
+        run: tar.exe -a -cf $env:BUILD_ARCHIVE LICENSE -C target/release vertexia-launcher.exe
+
+      - name: Package macOS launcher
+        if: github.event_name != 'pull_request' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p pkg
+          ditto "target/release/bundle/macos/VERTEXIA Launcher.app" "pkg/VERTEXIA Launcher.app"
+          cp LICENSE pkg/
+          ditto -c -k --sequesterRsrc pkg "$BUILD_ARCHIVE"
+
+      - name: Upload launcher archive
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.BUILD_ARCHIVE }}
+          archive: false
+          if-no-files-found: error
+          overwrite: true
+
+  prerelease:
+    name: Publish unstable launcher
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download launcher archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: VERTEXIA-Launcher-*
+          path: release-assets
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: Publish GitHub prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="unstable-$GITHUB_SHA"
+          assets=(release-assets/VERTEXIA-Launcher-Linux-release.tar.gz
+                  release-assets/VERTEXIA-Launcher-Windows-release.zip
+                  release-assets/VERTEXIA-Launcher-macOS-{aarch64,x86_64}-release.zip)
+          for asset in "${assets[@]}"; do
+            test -s "$asset"
+          done
+
+          if is_draft=$(gh release view "$tag" --json isDraft --jq '.isDraft'); then
+            if [[ "$is_draft" == true ]]; then
+              gh release upload "$tag" "${assets[@]}" --clobber
+              gh release edit "$tag" --draft=false --prerelease --latest=false
+            fi
+          else
+            gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" \
+              --title "$GITHUB_SHA" --notes "Unstable launcher build of $GITHUB_SHA." \
+              --prerelease --latest=false
+          fi

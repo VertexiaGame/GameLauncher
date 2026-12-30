@@ -1,24 +1,33 @@
 [package]
 name = "vertexia-launcher"
-version = "0.1.2"
+version = "0.1.4"
 edition = "2024"
 
 [build-dependencies]
 tauri-build = { version = "2", default-features = false, features = ["config-json"] }
 
 [dependencies]
+dunce = "1"
 flate2 = "1"
 open = { version = "5", features = ["shellexecute-on-windows"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+sysinfo = { version = "0.38", default-features = false, features = ["disk", "system"] }
 tar = "0.4"
-tauri = { version = "2", default-features = false, features = ["wry", "custom-protocol"] }
+tauri = { version = "2", default-features = false, features = ["wry", "custom-protocol", "macos-private-api"] }
 tempfile = "3"
 ureq = { version = "3.6", default-features = false, features = ["json", "native-tls-no-default"] }
 zip = { version = "4.6", default-features = false, features = ["deflate-flate2"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+wgpu = { version = "29", default-features = false, features = ["std", "vulkan"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "29", default-features = false, features = ["std", "metal"] }
+
 [target.'cfg(windows)'.dependencies]
+wgpu = { version = "29", default-features = false, features = ["std", "dx12"] }
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
 winreg = "0.56"
 

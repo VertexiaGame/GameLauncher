@@ -1,4 +1,5 @@
 mod archive;
+mod uri;
 
 use std::{
     error::Error,
@@ -10,6 +11,7 @@ use std::{
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use tauri::Url;
 use ureq::{
     Agent,
     tls::{RootCerts, TlsConfig, TlsProvider},
@@ -18,12 +20,47 @@ use ureq::{
 const RELEASES: &str = "https://api.github.com/repos/VertexiaGame/RaveEngine-Game/releases";
 const DOWNLOADS: &str = "https://github.com/VertexiaGame/RaveEngine-Game/releases/download/";
 const STUDIO: &str = if cfg!(windows) {
+    "VertexiaStudio.exe"
+} else {
+    "VertexiaStudio"
+};
+const PREVIOUS_STUDIO: &str = if cfg!(windows) {
+    "VERTEXIAStudio.exe"
+} else {
+    "VERTEXIAStudio"
+};
+const LEGACY_STUDIO: &str = if cfg!(windows) {
     "RaveEngineStudio.exe"
 } else {
     "RaveEngineStudio"
 };
+const STUDIO_NAMES: [&str; 3] = [STUDIO, PREVIOUS_STUDIO, LEGACY_STUDIO];
 const PLATFORM: &str = std::env::consts::OS;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+pub fn edit_argument(url: &Url, executable: &Path) -> Option<String> {
+    let api_base = std::env::var("VERTIGO_API_DOMAIN").unwrap_or_default();
+    let api_base = api_base.trim().trim_end_matches('/');
+    let game_id = uri::parse_edit_uri(
+        url,
+        if api_base.is_empty() {
+            "https://vertexia.xyz"
+        } else {
+            api_base
+        },
+    )?;
+    if executable.file_name()? == LEGACY_STUDIO {
+        return Some(url.to_string());
+    }
+    Some(format!("--edit-game={game_id}"))
+}
+
+fn studio_executable(directory: &Path) -> Option<PathBuf> {
+    STUDIO_NAMES
+        .map(|name| directory.join(name))
+        .into_iter()
+        .find(|path| path.is_file())
+}
 
 #[derive(Deserialize)]
 struct Release {
@@ -83,19 +120,19 @@ pub fn prepare(root: &Path, mut status: impl FnMut(&str, Option<u8>)) -> Result<
     };
     let builds = root.join("builds");
     let build = builds.join(asset.id.to_string());
-    let executable = build.join(STUDIO);
-
+    let installed = studio_executable(&build);
     if recorded.trim() == version {
-        let legacy = root.join(STUDIO);
-        if executable.is_file() {
-            return Ok(executable);
+        if let Some(executable) = installed.as_ref() {
+            return Ok(executable.clone());
         }
-        if legacy.is_file() {
-            return Ok(legacy);
+        if let Some(executable) = studio_executable(root) {
+            return Ok(executable);
         }
     }
 
-    if !executable.is_file() {
+    let executable = if let Some(executable) = installed {
+        executable
+    } else {
         fs::create_dir_all(&builds)?;
         let file = download(&agent, &asset, &builds, |percent| {
             status("Downloading Studio...", Some(percent));
@@ -105,15 +142,13 @@ pub fn prepare(root: &Path, mut status: impl FnMut(&str, Option<u8>)) -> Result<
         let payload = stage.path().join("payload");
         fs::create_dir(&payload)?;
         archive::extract(file, &asset.name, &payload)?;
-        if !payload.join(STUDIO).is_file() {
-            return Err(
-                io::Error::other("the archive did not contain the Studio executable").into(),
-            );
-        }
+        let executable = studio_executable(&payload)
+            .ok_or_else(|| io::Error::other("the archive did not contain the Studio executable"))?;
         crate::files::replace_directory(stage, &payload, &build).map_err(|error| {
             io::Error::other(format!("could not publish the Studio build: {error}"))
         })?;
-    }
+        build.join(executable.file_name().expect("Studio executable name"))
+    };
 
     let mut staged_marker = tempfile::NamedTempFile::new_in(root)?;
     writeln!(staged_marker, "{version}")?;
@@ -239,4 +274,35 @@ fn download(
     archive.rewind()?;
     progress(100);
     Ok(archive)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forwards_the_edit_to_current_and_legacy_builds() -> Result<()> {
+        let url = Url::parse("vertexia-studio://edit?game=17")?;
+        assert_eq!(
+            edit_argument(&url, Path::new(STUDIO)).as_deref(),
+            Some("--edit-game=17")
+        );
+        assert_eq!(
+            edit_argument(&url, Path::new(LEGACY_STUDIO)).as_deref(),
+            Some(url.as_str())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn finds_current_and_legacy_studio_archive_layouts() -> Result<()> {
+        let payload = tempfile::tempdir()?;
+        let legacy = payload.path().join(LEGACY_STUDIO);
+        fs::write(&legacy, "")?;
+        assert_eq!(studio_executable(payload.path()), Some(legacy));
+        let current = payload.path().join(STUDIO);
+        fs::write(&current, "")?;
+        assert_eq!(studio_executable(payload.path()), Some(current));
+        Ok(())
+    }
 }

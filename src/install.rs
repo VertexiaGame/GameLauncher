@@ -8,6 +8,7 @@ use std::{
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod performance;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
@@ -23,6 +24,12 @@ use windows as platform;
 pub const SCHEMES: [&str; 2] = ["vertexia-client", "vertexia-studio"];
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[cfg(windows)]
+pub fn repair_studio_registration(home: &Path, local_data: &Path) -> io::Result<()> {
+    let destination = platform::destination(home, &local_data.join("Vertexia"));
+    platform::repair_studio_registration(&destination)
+}
+
 pub fn ensure_installed(
     home: &Path,
     local_data: &Path,
@@ -30,8 +37,9 @@ pub fn ensure_installed(
 ) -> io::Result<()> {
     let data = local_data.join("Vertexia");
     let destination = platform::destination(home, &data);
+    let report = performance::report_path(&destination);
     let marker = data.join("launcher-installed");
-    if destination.is_file() && is_current(&marker) {
+    if report.is_file() && destination.is_file() && is_current(&marker) {
         return Ok(());
     }
 
@@ -45,6 +53,9 @@ pub fn ensure_installed(
         .open(data.join("launcher-install.lock"))?;
     lock.lock()?;
     if destination.is_file() && is_current(&marker) {
+        if !report.is_file() {
+            performance::write_report(&report)?;
+        }
         return Ok(());
     }
 
@@ -53,10 +64,46 @@ pub fn ensure_installed(
         platform::copy_launcher(&source, &destination)?;
     }
     platform::register(home, &destination)?;
+    performance::write_report(&report)?;
     let mut staged_marker = tempfile::NamedTempFile::new_in(&data)?;
     writeln!(staged_marker, "{VERSION}")?;
     staged_marker.persist(marker)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn current_installation_gets_a_missing_performance_report() -> io::Result<()> {
+        let fixture = tempfile::tempdir()?;
+        let home = fixture.path();
+        let data = home.join("Vertexia");
+        let destination = platform::destination(home, &data);
+        fs::create_dir_all(&data)?;
+        fs::create_dir_all(destination.parent().unwrap())?;
+        fs::write(&destination, b"launcher")?;
+        fs::write(data.join("launcher-installed"), VERSION)?;
+
+        ensure_installed(home, home, || ())?;
+        let report = performance::report_path(&destination);
+        let contents = fs::read_to_string(&report)?;
+        let rating = contents
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("Rating: "))
+            .and_then(|rating| rating.strip_suffix("/10"))
+            .and_then(|rating| rating.parse::<u8>().ok());
+        assert!(rating.is_some_and(|rating| rating <= 10));
+        for component in ["CPU:", "GPU:", "RAM:", "Storage:"] {
+            assert!(contents.lines().any(|line| line.starts_with(component)));
+        }
+        ensure_installed(home, home, || panic!("installation is already current"))?;
+        assert_eq!(fs::read_to_string(report)?, contents);
+        assert_eq!(fs::read(destination)?, b"launcher");
+        Ok(())
+    }
 }
 
 fn is_current(marker: &Path) -> bool {

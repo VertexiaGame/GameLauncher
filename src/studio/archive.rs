@@ -78,7 +78,10 @@ fn write_file(directory: &Path, path: &Path, reader: &mut impl Read, mode: u32) 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = if path == Path::new(super::STUDIO) {
+        let mode = if super::STUDIO_NAMES
+            .iter()
+            .any(|name| path == Path::new(name))
+        {
             mode | 0o700
         } else {
             mode

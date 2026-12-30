@@ -1,11 +1,12 @@
 {
   "productName": "VERTEXIA Launcher",
-  "version": "0.1.2",
+  "version": "0.1.4",
   "identifier": "com.vertexia.launcher",
   "build": {
     "frontendDist": "web"
   },
   "app": {
+    "macOSPrivateApi": true,
     "windows": [{
       "title": "VERTEXIA Launcher",
       "width": 522,
