@@ -31,9 +31,6 @@ jobs:
           - os: windows-latest
             platform: Windows
             archive_ext: zip
-          - os: macos-15
-            platform: macOS-aarch64
-            archive_ext: zip
           - os: macos-15-intel
             platform: macOS-x86_64
             archive_ext: zip
@@ -135,7 +132,7 @@ jobs:
           tag="unstable-$GITHUB_SHA"
           assets=(release-assets/VERTEXIA-Launcher-Linux-release.tar.gz
                   release-assets/VERTEXIA-Launcher-Windows-release.zip
-                  release-assets/VERTEXIA-Launcher-macOS-{aarch64,x86_64}-release.zip)
+                  release-assets/VERTEXIA-Launcher-macOS-x86_64-release.zip)
           for asset in "${assets[@]}"; do
             test -s "$asset"
           done
