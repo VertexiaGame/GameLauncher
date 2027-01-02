@@ -1,8 +1,12 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod archive;
 mod files;
+mod game_build;
 mod install;
+mod release;
 mod studio;
+mod update;
 
 use std::{
     env,
@@ -15,21 +19,30 @@ use std::{
 
 use tauri::{Manager, Url, Webview, webview::PageLoadEvent};
 
+use game_build::Application;
+
 const GAMES_URL: &str = "https://vertexia.xyz/games";
-static STUDIO_LAUNCHING: AtomicBool = AtomicBool::new(false);
+static APPLICATION_LAUNCHING: AtomicBool = AtomicBool::new(false);
 
 enum Route {
     Games,
-    Client,
+    Client(Url),
     Studio(Url),
 }
 
 impl Route {
     fn from_url(url: &Url) -> Option<Self> {
         match url.scheme() {
-            "vertexia-client" => Some(Self::Client),
+            "vertexia-client" => Some(Self::Client(url.clone())),
             "vertexia-studio" => Some(Self::Studio(url.clone())),
             _ => None,
+        }
+    }
+
+    fn url(&self) -> Option<&Url> {
+        match self {
+            Self::Studio(url) | Self::Client(url) => Some(url),
+            Self::Games => None,
         }
     }
 }
@@ -61,13 +74,9 @@ fn main() {
                     let mut pending = pending_route.lock().expect("launch route");
                     if pending.is_some() {
                         *pending = Some(route);
-                    } else if let Route::Studio(url) = route {
-                        if let Some(window) = _app.get_webview_window("main") {
-                            let webview = window.as_ref().clone();
-                            tauri::async_runtime::spawn_blocking(move || {
-                                launch_studio(&webview, &url)
-                            });
-                        }
+                    } else if let Some(window) = _app.get_webview_window("main") {
+                        let webview = window.as_ref().clone();
+                        tauri::async_runtime::spawn_blocking(move || dispatch(&webview, route));
                     }
                 }
             }
@@ -86,15 +95,52 @@ fn launch(webview: Webview, pending_route: &Mutex<Option<Route>>) {
         return;
     }
 
+    let update = (|| -> release::Result<_> {
+        let paths = webview.path();
+        update::prepare(
+            &paths.home_dir()?,
+            &paths.local_data_dir()?,
+            |message, percent| {
+                set_status(&webview, message, "", false, percent);
+            },
+        )
+    })();
+
     #[cfg(target_os = "macos")]
     std::thread::sleep(std::time::Duration::from_millis(350));
 
+    match update {
+        Ok(Some(executable)) => {
+            set_status(&webview, "Restarting the launcher...", "", false, None);
+            let mut command = Command::new(executable);
+            let pending = pending_route.lock().expect("launch route");
+            if let Some(url) = pending.as_ref().and_then(Route::url) {
+                command.arg(url.as_str());
+            }
+            let restarted = command.spawn();
+            drop(pending);
+            match restarted {
+                Ok(_) => {
+                    webview.app_handle().exit(0);
+                    return;
+                }
+                Err(error) => eprintln!("could not restart the launcher: {error}"),
+            }
+        }
+        Ok(None) => {}
+        Err(error) => eprintln!("could not update the launcher: {error}"),
+    }
     let route = pending_route.lock().expect("launch route").take();
+    if let Some(route) = route {
+        dispatch(&webview, route);
+    }
+}
+
+fn dispatch(webview: &Webview, route: Route) {
     match route {
-        Some(Route::Studio(url)) => launch_studio(&webview, &url),
-        Some(Route::Client) => set_status(&webview, "Launcher ready.", "", true, None),
-        Some(Route::Games) => open_games(&webview),
-        None => (),
+        Route::Client(url) => launch_application(webview, Application::Client, &url),
+        Route::Studio(url) => launch_application(webview, Application::Studio, &url),
+        Route::Games => open_games(webview),
     }
 }
 
@@ -112,20 +158,28 @@ fn open_games(webview: &Webview) {
     }
 }
 
-fn launch_studio(webview: &Webview, url: &Url) {
-    if STUDIO_LAUNCHING.swap(true, Ordering::AcqRel) {
+fn launch_application(webview: &Webview, application: Application, url: &Url) {
+    if APPLICATION_LAUNCHING.swap(true, Ordering::AcqRel) {
         return;
     }
-    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+    let name = application.name();
+    let result = (|| -> release::Result<()> {
         let directory = webview.path().local_data_dir()?.join("Vertexia/studio");
-        let executable = studio::prepare(&directory, |message, percent| {
+        let executable = game_build::prepare(&directory, application, |message, percent| {
             set_status(webview, message, "", false, percent);
         })?;
-        set_status(webview, "Launching Studio...", "", false, None);
+        set_status(webview, &format!("Launching {name}..."), "", false, None);
         let mut command = Command::new(&executable);
-        command.current_dir(executable.parent().expect("Studio directory"));
-        if let Some(argument) = studio::edit_argument(url, &executable) {
-            command.arg(argument);
+        command.current_dir(executable.parent().expect("game executable directory"));
+        match application {
+            Application::Client => {
+                command.arg(url.as_str());
+            }
+            Application::Studio => {
+                if let Some(argument) = studio::edit_argument(url, &executable) {
+                    command.arg(argument);
+                }
+            }
         }
         command.spawn()?;
         Ok(())
@@ -136,12 +190,12 @@ fn launch_studio(webview: &Webview, url: &Url) {
         Err(error) => {
             set_status(
                 webview,
-                "Could not start Studio.",
+                &format!("Could not start {name}."),
                 &error.to_string(),
                 true,
                 None,
             );
-            STUDIO_LAUNCHING.store(false, Ordering::Release);
+            APPLICATION_LAUNCHING.store(false, Ordering::Release);
         }
     }
 }
@@ -154,7 +208,7 @@ fn install_launcher(webview: &Webview) -> Result<(), Box<dyn std::error::Error>>
         set_status(webview, "Installing the launcher...", "", false, None);
     })?;
     #[cfg(windows)]
-    install::repair_studio_registration(&home, &local_data)?;
+    install::repair_protocol_registration(&home, &local_data)?;
     Ok(())
 }
 

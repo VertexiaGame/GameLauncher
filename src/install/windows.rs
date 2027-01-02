@@ -48,9 +48,7 @@ fn register_for_user(user: &RegKey, executable: &Path) -> io::Result<bool> {
         user.create_subkey(r"Software\Microsoft\Windows\CurrentVersion\App Paths\launcher.exe")?;
     app.set_value("", &executable.as_os_str())?;
 
-    for scheme in SCHEMES {
-        register_scheme(user, scheme, executable)?;
-    }
+    register_schemes(user, executable)?;
 
     let (environment, _) = user.create_subkey("Environment")?;
     let directory = executable
@@ -59,12 +57,15 @@ fn register_for_user(user: &RegKey, executable: &Path) -> io::Result<bool> {
     append_path(&environment, directory)
 }
 
-pub fn repair_studio_registration(executable: &Path) -> io::Result<()> {
-    register_scheme(
-        &RegKey::predef(HKEY_CURRENT_USER),
-        "vertexia-studio",
-        executable,
-    )
+pub fn repair_protocol_registration(executable: &Path) -> io::Result<()> {
+    register_schemes(&RegKey::predef(HKEY_CURRENT_USER), executable)
+}
+
+fn register_schemes(user: &RegKey, executable: &Path) -> io::Result<()> {
+    for scheme in SCHEMES {
+        register_scheme(user, scheme, executable)?;
+    }
+    Ok(())
 }
 
 fn register_scheme(user: &RegKey, scheme: &str, executable: &Path) -> io::Result<()> {
@@ -153,7 +154,8 @@ mod tests {
             winreg::enums::KEY_SET_VALUE,
         )?;
         studio_handler.set_value("", &r#""C:\Studio\RaveEngineStudio.exe" "%1""#)?;
-        register_scheme(root, "vertexia-studio", executable)?;
+        root.delete_subkey_all(r"Software\Classes\vertexia-client")?;
+        register_schemes(root, executable)?;
 
         let path = environment.get_raw_value("Path")?;
         let actual = OsString::from_reg_value(&path)?;

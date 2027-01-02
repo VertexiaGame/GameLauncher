@@ -95,6 +95,9 @@ jobs:
       contents: write
 
     steps:
+      - name: Checkout release metadata
+        uses: actions/checkout@v7
+
       - name: Download launcher executables
         uses: actions/download-artifact@v8
         with:
@@ -110,6 +113,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="unstable-$GITHUB_SHA"
+          version=$(jq -er .version tauri.conf.json)
+          title="VERTEXIA Launcher v$version"
           assets=(release-assets/VERTEXIA-Launcher-Linux-x86_64
                   release-assets/VERTEXIA-Launcher-Windows-x86_64.exe
                   release-assets/VERTEXIA-Launcher-macOS-{aarch64,x86_64})
@@ -120,10 +125,10 @@ jobs:
           if is_draft=$(gh release view "$tag" --json isDraft --jq '.isDraft'); then
             if [[ "$is_draft" == true ]]; then
               gh release upload "$tag" "${assets[@]}" --clobber
-              gh release edit "$tag" --draft=false --prerelease --latest=false
+              gh release edit "$tag" --title "$title" --draft=false --prerelease --latest=false
             fi
           else
             gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" \
-              --title "$GITHUB_SHA" --notes "Unstable launcher build of $GITHUB_SHA. [License](https://github.com/$GH_REPO/blob/$GITHUB_SHA/LICENSE)." \
+              --title "$title" --notes "Unstable launcher build of $GITHUB_SHA. [License](https://github.com/$GH_REPO/blob/$GITHUB_SHA/LICENSE)." \
               --prerelease --latest=false
           fi

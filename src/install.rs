@@ -1,8 +1,10 @@
 use std::{
     env, fs,
     io::{self, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
+
+use semver::Version;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -25,9 +27,9 @@ pub const SCHEMES: [&str; 2] = ["vertexia-client", "vertexia-studio"];
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(windows)]
-pub fn repair_studio_registration(home: &Path, local_data: &Path) -> io::Result<()> {
+pub fn repair_protocol_registration(home: &Path, local_data: &Path) -> io::Result<()> {
     let destination = platform::destination(home, &local_data.join("Vertexia"));
-    platform::repair_studio_registration(&destination)
+    platform::repair_protocol_registration(&destination)
 }
 
 pub fn ensure_installed(
@@ -75,6 +77,47 @@ pub fn ensure_installed(
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn replaces_the_running_windows_launcher() -> io::Result<()> {
+        const FIXTURE: &str = "VERTEXIA_TEST_SELF_REPLACE_FIXTURE";
+        const TEST: &str = "install::tests::replaces_the_running_windows_launcher";
+        let version = Version::new(1, 0, 0);
+        let running = dunce::canonicalize(env::current_exe()?)?;
+        if let Some(directory) = env::var_os(FIXTURE) {
+            let directory = Path::new(&directory);
+            return replace_launcher(
+                directory,
+                directory,
+                &running,
+                &directory.join("replacement.exe"),
+                &version,
+            )
+            .map(|_| ());
+        }
+
+        let fixture = tempfile::tempdir()?;
+        let destination = platform::destination(fixture.path(), fixture.path());
+        fs::copy(&running, &destination)?;
+        let replacement = fixture.path().join("replacement.exe");
+        fs::copy(&running, &replacement)?;
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&replacement)?
+            .write_all(b"replacement test")?;
+        let status = std::process::Command::new(&destination)
+            .args(["--exact", TEST])
+            .env(FIXTURE, fixture.path())
+            .status()?;
+        assert!(status.success());
+        assert_eq!(fs::read(destination)?, fs::read(replacement)?);
+        assert_eq!(
+            read_version(&fixture.path().join("launcher-installed")),
+            Some(version)
+        );
+        Ok(())
+    }
+
     #[test]
     fn current_installation_gets_a_missing_performance_report() -> io::Result<()> {
         let fixture = tempfile::tempdir()?;
@@ -107,19 +150,53 @@ mod tests {
 }
 
 fn is_current(marker: &Path) -> bool {
-    let read_version = |version: &str| {
-        let mut parts = version.trim().split('.');
-        let version = (
-            parts.next()?.parse::<u64>().ok()?,
-            parts.next()?.parse::<u64>().ok()?,
-            parts.next()?.parse::<u64>().ok()?,
-        );
-        parts.next().is_none().then_some(version)
-    };
+    read_version(marker).is_some_and(|version| version >= version_running())
+}
+
+pub fn version_running() -> Version {
+    Version::parse(VERSION).expect("Cargo package version")
+}
+
+fn read_version(marker: &Path) -> Option<Version> {
     fs::read_to_string(marker)
         .ok()
-        .and_then(|version| read_version(&version))
-        .is_some_and(|version| Some(version) >= read_version(VERSION))
+        .and_then(|version| Version::parse(version.trim()).ok())
+}
+
+pub fn newer_installation(home: &Path, data: &Path) -> Option<PathBuf> {
+    let destination = platform::destination(home, data);
+    let version = read_version(&data.join("launcher-installed"))?;
+    (destination.is_file() && version > version_running()).then_some(destination)
+}
+
+pub fn replace_launcher(
+    home: &Path,
+    data: &Path,
+    running: &Path,
+    source: &Path,
+    version: &Version,
+) -> io::Result<PathBuf> {
+    let destination = platform::destination(home, data);
+    let mut marker = tempfile::NamedTempFile::new_in(data)?;
+    writeln!(marker, "{version}")?;
+    marker.as_file().sync_all()?;
+
+    #[cfg(windows)]
+    if dunce::canonicalize(&destination).ok().as_deref() == Some(running) {
+        self_replace::self_replace(source)?;
+    } else {
+        platform::copy_launcher(source, &destination, &version.to_string())?;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = running;
+        platform::copy_launcher(source, &destination, &version.to_string())?;
+    }
+
+    if let Err(error) = marker.persist(data.join("launcher-installed")) {
+        eprintln!("could not save launcher version: {error}");
+    }
+    Ok(destination)
 }
 
 #[cfg(not(target_os = "macos"))]

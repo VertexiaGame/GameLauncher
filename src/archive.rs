@@ -4,11 +4,16 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use super::Result;
+use crate::release::Result;
 
-pub fn extract(file: File, name: &str, directory: &Path) -> Result<()> {
+pub fn extract(
+    file: File,
+    name: &str,
+    directory: &Path,
+    executable: impl Fn(&Path) -> bool,
+) -> Result<()> {
     if name.to_ascii_lowercase().ends_with(".zip") {
-        return extract_zip(file, directory);
+        return extract_zip(file, directory, executable);
     }
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
     for entry in archive.entries()? {
@@ -21,15 +26,15 @@ pub fn extract(file: File, name: &str, directory: &Path) -> Result<()> {
         if kind.is_dir() {
             create_directory(&directory.join(path))?;
         } else if kind.is_file() {
-            write_file(directory, &path, &mut entry, mode)?;
+            write_file(directory, &path, &mut entry, mode, &executable)?;
         } else {
-            return Err(io::Error::other("unexpected entry type in Studio archive").into());
+            return Err(io::Error::other("unexpected entry type in release archive").into());
         }
     }
     Ok(())
 }
 
-fn extract_zip(file: File, directory: &Path) -> Result<()> {
+fn extract_zip(file: File, directory: &Path, executable: impl Fn(&Path) -> bool) -> Result<()> {
     let mut archive = zip::ZipArchive::new(file)?;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
@@ -40,13 +45,13 @@ fn extract_zip(file: File, directory: &Path) -> Result<()> {
             continue;
         };
         if entry.is_symlink() {
-            return Err(io::Error::other("unexpected link in Studio archive").into());
+            return Err(io::Error::other("unexpected link in release archive").into());
         }
         if entry.is_dir() {
             create_directory(&directory.join(path))?;
         } else {
             let mode = entry.unix_mode().unwrap_or(0o644);
-            write_file(directory, &path, &mut entry, mode)?;
+            write_file(directory, &path, &mut entry, mode, &executable)?;
         }
     }
     Ok(())
@@ -58,13 +63,19 @@ fn archive_path(path: &Path) -> io::Result<Option<PathBuf>> {
         match component {
             Component::Normal(name) => relative.push(name),
             Component::CurDir => (),
-            _ => return Err(io::Error::other("unsafe entry path in Studio archive")),
+            _ => return Err(io::Error::other("unsafe entry path in release archive")),
         }
     }
     Ok((!relative.as_os_str().is_empty()).then_some(relative))
 }
 
-fn write_file(directory: &Path, path: &Path, reader: &mut impl Read, mode: u32) -> io::Result<()> {
+fn write_file(
+    directory: &Path,
+    path: &Path,
+    reader: &mut impl Read,
+    mode: u32,
+    executable: &impl Fn(&Path) -> bool,
+) -> io::Result<()> {
     let destination = directory.join(path);
     create_directory(destination.parent().expect("archive file directory"))?;
     let mut write = || -> io::Result<File> {
@@ -78,18 +89,11 @@ fn write_file(directory: &Path, path: &Path, reader: &mut impl Read, mode: u32) 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = if super::STUDIO_NAMES
-            .iter()
-            .any(|name| path == Path::new(name))
-        {
-            mode | 0o700
-        } else {
-            mode
-        };
+        let mode = if executable(path) { mode | 0o700 } else { mode };
         _file.set_permissions(fs::Permissions::from_mode(mode & 0o777))?;
     }
     #[cfg(not(unix))]
-    let _ = mode;
+    let _ = (mode, executable);
     Ok(())
 }
 
