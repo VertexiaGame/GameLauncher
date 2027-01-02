@@ -1,6 +1,6 @@
 # VERTEXIA Launcher
 
-Download and extract the archive for your operating system. Run the launcher once to install it for your account and register the website links. The current macOS archive contains the Intel app bundle. [Unstable releases](https://github.com/VertexiaGame/launcher/releases)
+Download and extract the archive for your operating system. Run the launcher once to install it for your account and register the website links. On macOS, use the app bundle for your Mac's processor. [Unstable releases](https://github.com/VertexiaGame/launcher/releases)
 
 The Windows launcher uses WebView2. The Linux launcher uses WebKitGTK 4.1 and `xdg-mime`.
 
