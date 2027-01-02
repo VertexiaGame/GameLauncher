@@ -20,7 +20,7 @@ pub fn destination(_: &Path, data: &Path) -> PathBuf {
     data.join("launcher.exe")
 }
 
-pub fn copy_launcher(source: &Path, destination: &Path) -> io::Result<()> {
+pub fn copy_launcher(source: &Path, destination: &Path, _version: &str) -> io::Result<()> {
     copy_executable(source, destination)
 }
 

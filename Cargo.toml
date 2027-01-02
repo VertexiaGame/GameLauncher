@@ -24,6 +24,7 @@ zip = { version = "4.6", default-features = false, features = ["deflate-flate2"]
 wgpu = { version = "29", default-features = false, features = ["std", "vulkan"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+plist = "1"
 wgpu = { version = "29", default-features = false, features = ["std", "metal"] }
 
 [target.'cfg(windows)'.dependencies]

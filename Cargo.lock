@@ -3819,6 +3819,7 @@ dependencies = [
  "dunce",
  "flate2",
  "open",
+ "plist",
  "serde",
  "serde_json",
  "sha2",

@@ -61,7 +61,7 @@ pub fn ensure_installed(
 
     let source = fs::canonicalize(env::current_exe()?)?;
     if fs::canonicalize(&destination).ok().as_ref() != Some(&source) {
-        platform::copy_launcher(&source, &destination)?;
+        platform::copy_launcher(&source, &destination, VERSION)?;
     }
     platform::register(home, &destination)?;
     performance::write_report(&report)?;

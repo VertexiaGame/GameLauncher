@@ -27,19 +27,24 @@ jobs:
         include:
           - os: ubuntu-24.04
             platform: Linux
-            archive_ext: tar.gz
+            binary: vertexia-launcher
+            asset: VERTEXIA-Launcher-Linux-x86_64
           - os: windows-latest
             platform: Windows
-            archive_ext: zip
+            binary: vertexia-launcher.exe
+            asset: VERTEXIA-Launcher-Windows-x86_64.exe
           - os: macos-15
             platform: macOS-aarch64
-            archive_ext: zip
+            binary: vertexia-launcher
+            asset: VERTEXIA-Launcher-macOS-aarch64
           - os: macos-15-intel
             platform: macOS-x86_64
-            archive_ext: zip
+            binary: vertexia-launcher
+            asset: VERTEXIA-Launcher-macOS-x86_64
 
     env:
-      BUILD_ARCHIVE: VERTEXIA-Launcher-${{ matrix.platform }}-release.${{ matrix.archive_ext }}
+      LAUNCHER_BINARY: ${{ matrix.binary }}
+      RELEASE_ASSET: ${{ matrix.asset }}
 
     steps:
       - name: Checkout repository
@@ -63,48 +68,20 @@ jobs:
         if: github.event_name == 'pull_request'
         run: cargo test --locked
 
-      - name: Build Windows and Linux launcher
-        if: github.event_name != 'pull_request' && runner.os != 'macOS'
+      - name: Build launcher
+        if: github.event_name != 'pull_request'
         run: cargo build --locked --release
 
-      - name: Set up Node.js for the Tauri CLI
-        if: github.event_name != 'pull_request' && runner.os == 'macOS'
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-
-      - name: Build and verify macOS app bundle
-        if: github.event_name != 'pull_request' && runner.os == 'macOS'
+      - name: Name release executable
+        if: github.event_name != 'pull_request'
         shell: bash
-        run: |
-          npm exec --yes --package=@tauri-apps/cli@2.13.1 -- tauri build --ci --bundles app -- --locked
-          app="target/release/bundle/macos/VERTEXIA Launcher.app"
-          test -x "$app/Contents/MacOS/vertexia-launcher"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:1' "$app/Contents/Info.plist")" = vertexia-studio
+        run: cp "target/release/$LAUNCHER_BINARY" "$RELEASE_ASSET"
 
-      - name: Package Linux launcher
-        if: github.event_name != 'pull_request' && runner.os == 'Linux'
-        run: tar -czf "$BUILD_ARCHIVE" LICENSE -C target/release vertexia-launcher
-
-      - name: Package Windows launcher
-        if: github.event_name != 'pull_request' && runner.os == 'Windows'
-        shell: pwsh
-        run: tar.exe -a -cf $env:BUILD_ARCHIVE LICENSE -C target/release vertexia-launcher.exe
-
-      - name: Package macOS launcher
-        if: github.event_name != 'pull_request' && runner.os == 'macOS'
-        shell: bash
-        run: |
-          mkdir -p pkg
-          ditto "target/release/bundle/macos/VERTEXIA Launcher.app" "pkg/VERTEXIA Launcher.app"
-          cp LICENSE pkg/
-          ditto -c -k --sequesterRsrc pkg "$BUILD_ARCHIVE"
-
-      - name: Upload launcher archive
+      - name: Upload launcher executable
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ env.BUILD_ARCHIVE }}
+          path: ${{ env.RELEASE_ASSET }}
           archive: false
           if-no-files-found: error
           overwrite: true
@@ -118,7 +95,7 @@ jobs:
       contents: write
 
     steps:
-      - name: Download launcher archives
+      - name: Download launcher executables
         uses: actions/download-artifact@v8
         with:
           pattern: VERTEXIA-Launcher-*
@@ -133,9 +110,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="unstable-$GITHUB_SHA"
-          assets=(release-assets/VERTEXIA-Launcher-Linux-release.tar.gz
-                  release-assets/VERTEXIA-Launcher-Windows-release.zip
-                  release-assets/VERTEXIA-Launcher-macOS-{aarch64,x86_64}-release.zip)
+          assets=(release-assets/VERTEXIA-Launcher-Linux-x86_64
+                  release-assets/VERTEXIA-Launcher-Windows-x86_64.exe
+                  release-assets/VERTEXIA-Launcher-macOS-{aarch64,x86_64})
           for asset in "${assets[@]}"; do
             test -s "$asset"
           done
@@ -147,6 +124,6 @@ jobs:
             fi
           else
             gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" \
-              --title "$GITHUB_SHA" --notes "Unstable launcher build of $GITHUB_SHA." \
+              --title "$GITHUB_SHA" --notes "Unstable launcher build of $GITHUB_SHA. [License](https://github.com/$GH_REPO/blob/$GITHUB_SHA/LICENSE)." \
               --prerelease --latest=false
           fi
